@@ -38,7 +38,7 @@ Mit diesen Einstellungen lässt sich ein local API Server per Jan.ai starten (Bu
 
 Verbreitete Alternativen zu Jan.ai stellen z.B. LMStudio (wo man in den Settings zu Model Server *Enable CORS* aktivieren muss), Ollama (wo man *set "OLLAMA_ORIGINS=\*"* setzen muss), oder - im Rahmen von Command-Line-Interfaces - llama.cpp dar. 
 
-Für einfache Funktionstests bietet MyQDA seit Verskon 1.22 auch einen integrierten experimentellen KI-Server an der sich im Menü unter "WASM GGUF Server (experimental)" starten lässt (wobei nur kleinere Modelle mit Dateigrößen unter 2GB zur Wahl stehen; Modelle können aus einer Dropdown-Auswahl direkt von Huggingface gestreamt oder lokal im GGUF-Format bereitgestellt werden). 
+Für einfache Funktionstests bietet MyQDA seit Version 1.22 auch einen integrierten experimentellen KI-Server an der sich im Menü unter "WASM GGUF Server (experimental)" starten lässt (wobei nur kleinere Modelle mit Dateigrößen unter 2GB zur Wahl stehen; Modelle können aus einer Dropdown-Auswahl direkt von Huggingface gestreamt oder lokal im GGUF-Format bereitgestellt werden). 
 
 
 ---
@@ -82,7 +82,7 @@ Um eine bestehende Kodierung zu entfernen, markieren Sie den entsprechenden anno
 
 Das von Fischer (2025) vorgeschlagene Ablaufmodell für die KI-gestützte qualitative Inhaltsanalyse gliedert sich in sechs systematische Phasen, die direkt in MyQDA abgebildet werden:
 
-### 1. Kontext & Vorbereitung
+### 1. Kontext der Analyse
 
 * **Forschungsfrage & Korpus:** Definieren Sie in den Analyse-Einstellungen Ihre Forschungsfrage/Ihren Kontext und markieren Sie die hierfür relevanten Dokumente im Korpus.
 
@@ -108,7 +108,7 @@ MyQDA unterstützt die vier zentralen Grundtechniken nach Fischer (2025), die in
 
 Weitere Informationen zur KI-basierten Inhaltsanalyse und wissenschaftliche Referenzen finden sich auf Github beispielsweise unter [https://github.com/AndreasFischer1985/AI-based-Content-Analysis](https://github.com/AndreasFischer1985/AI-based-Content-Analysis)
 
-### 3. Festlegung der Einheiten
+### 3. Festlegung der Analyseeinheiten
 
 * **Kodiereinheit:** Bestimmung der Textteile, die separat kodiert oder besprochen werden sollen.
 
@@ -120,9 +120,9 @@ Weitere Informationen zur KI-basierten Inhaltsanalyse und wissenschaftliche Refe
 
 
 
-### 4. Prozess (Prompting & Verarbeitungsspezifikation)
+### 4. Prozessspezifikation
 
-* **Vorverarbeitung:** Aufbereitungs und Einbettung der Daten in vordefinierte Prompt-Templates (die Sie in MyQDA bedarfsgemäß anpassen können).
+* **Vorverarbeitung:** Aufbereitung und Einbettung der Daten in vordefinierte Prompt-Templates (die Sie in MyQDA bedarfsgemäß anpassen können).
 
 
 * **Verarbeitung:** Ausführung der Analyse über den KI-Dialog in MyQDA (wahlweise mit Live-Streaming via SSE).
@@ -132,7 +132,7 @@ Weitere Informationen zur KI-basierten Inhaltsanalyse und wissenschaftliche Refe
 
 
 
-### 5. Implementierung & Monitoring
+### 5. Implementierung
 
 * Fortlaufende Protokollierung und Überwachung der Prozesse.
 
@@ -141,7 +141,7 @@ Weitere Informationen zur KI-basierten Inhaltsanalyse und wissenschaftliche Refe
 
 
 
-### 6. Evaluation & Export
+### 6. Evaluation
 
 * **Validierung:** Kritische Überprüfung der KI-generierten Ergebnisse und Zitate (manuelle vollständige oder stichprobenhafte Prüfung der KI-generierten Antworten - in MyQDA unterstützt durch automatische Überprüfung im Zuge der automatisierten Annotation KI-generierter Codes).
 
