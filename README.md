@@ -154,7 +154,7 @@ Weitere Informationen zur KI-basierten Inhaltsanalyse und wissenschaftliche Refe
 
 ## 📜 Lizenz & Zitiervorschlag
 
-* **Lizenz:** Open Source (tba...)
+* **Lizenz:** Open Source ([GNU GENERAL PUBLIC LICENSE (GPL) Version 3](https://andreasfischer1985.github.io/MyQDA/LICENSE))
 
 
 * **Methodische Grundlagen:** Bitte zitieren Sie bei der Verwendung des Ansatzes die zugrundeliegende Methodik nach Fischer (2025):
