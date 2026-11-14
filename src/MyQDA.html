@@ -6,19 +6,19 @@
     <meta name="author" content="Dr. Andreas Fischer">
     <meta name="copyright" content="Dr. Andreas Fischer">
     <meta name="reply-to" content="andreasfischer1985@web.de">
-    <title>MyQDA - Text-Annotation-Tool v1.23</title>    
+    <title>MyQDA - Text-Annotation-Tool v1.24</title>    
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
     <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';</script>   
     <script type="module">
         (async function() {
             try {
-                const moduleUrl = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/index.js';
+                const moduleUrl = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@3.13.0/esm/index.js';
                 const res = await fetch(moduleUrl);
                 let code = await res.text();
                 
-                code = code.replaceAll('./single-thread/', 'https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/single-thread/');
-                code = code.replaceAll('./multi-thread/', 'https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/multi-thread/');
-                code = code.replaceAll('./wasm/', 'https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/wasm/');
+                code = code.replaceAll('./single-thread/', 'https://cdn.jsdelivr.net/npm/@wllama/wllama@3.13.0/esm/single-thread/');
+                code = code.replaceAll('./multi-thread/', 'https://cdn.jsdelivr.net/npm/@wllama/wllama@3.13.0/esm/multi-thread/');
+                code = code.replaceAll('./wasm/', 'https://cdn.jsdelivr.net/npm/@wllama/wllama@3.13.0/esm/wasm/');
 
                 const blob = new Blob([code], { type: 'application/javascript'});
                 const blobUrl = URL.createObjectURL(blob);
@@ -26,9 +26,9 @@
                 const wllamaModule = await import(blobUrl);
                 window.Wllama = wllamaModule.Wllama;
                 window.WasmFromCDN = wllamaModule.WasmFromCDN;
-                console.log("[INFO] Wllama v3.8.1 erfolgreich via Blob/import geladen.");
+                console.log("[INFO] Wllama v3.13.0 erfolgreich via Blob/import geladen.");
             } catch (err) {
-                console.error('[ERROR] Konnte Wllama 3.8.1 nicht laden:', err);
+                console.error('[ERROR] Konnte Wllama 3.13.0 nicht laden:', err);
             }
         })();
     </script>
@@ -553,7 +553,7 @@ let WLLAMA_SERVER_STATE = {
     selectedFileName: 'Gemma-3-1b-it',
     localFile: null,
     wllamaInstance: null,
-    logs: ["[INFO] System initialisiert. Wllama v3.8.1 GGUF Server bereit."]
+    logs: ["[INFO] System initialisiert. Wllama v3.13.0 GGUF Server bereit."]
 };
 
 let SETTINGS = JSON.parse(localStorage.getItem('myqda_settings')) || DEFAULT_SETTINGS;
@@ -716,7 +716,7 @@ document.getElementById('folder-file-input').addEventListener('change', async (e
     e.target.value = '';
 });
 
-// --- WLLAMA v3.8.1 GGUF SERVER INTEGRATION MIT API v3.8.1 ---
+// --- WLLAMA v3.13.0 GGUF SERVER INTEGRATION MIT API v3.13.0 ---
 function downloadSelectedWllamaModel() {
     const url = WLLAMA_SERVER_STATE.selectedUrl;
     if (!url) {
@@ -738,7 +738,7 @@ function openLocalServerModal() {
     
     let html = `
         <h2>🖥️ WASM GGUF Server (experimental)</h2>
-        <p><small><i>In-Browser LLM-Inferenz für kleine Modelle via Wllama v3.8.1 (aktuell nur für Funktionstests geeignet)</i></small></p>        
+        <p><small><i>In-Browser LLM-Inferenz für kleine Modelle via Wllama v3.13.0 (aktuell nur für Funktionstests geeignet)</i></small></p>        
         <div style="background:#f8fafc; padding:12px; border-radius:6px; border:1px solid var(--border-color); margin-bottom:12px;">
             <div style="display:flex; justify-content:space-between; align-items:center;">
                 <strong>Server Status:</strong>
@@ -846,9 +846,15 @@ async function startWllamaServer() {
     const useWebGPU = webgpuCheckbox ? webgpuCheckbox.checked : true;
     
     const loadOptions = {
-        n_ctx: SETTINGS.ctxSize,
-        jinja: true
+      n_ctx: SETTINGS.ctxSize,
+      jinja: true,
+      // Disable reasoning-preserve behavior at the template level
+      chat_template_kwargs: {
+        preserve_thinking: false,
+        enable_thinking: false
+      }
     };
+
     if (!useWebGPU) {
         loadOptions.n_gpu_layers = 0;
         logDiagnostic("[SERVER] WebGPU deaktiviert -> n_gpu_layers=0 gesetzt.");
@@ -867,7 +873,7 @@ async function startWllamaServer() {
             WLLAMA_SERVER_STATE.wllamaInstance = null;
         }
 
-        logDiagnostic(`[SERVER] Instanziiere Wllama v3.8.1 Runtime (ctx: ${SETTINGS.ctxSize})...`);
+        logDiagnostic(`[SERVER] Instanziiere Wllama v3.13.0 Runtime (ctx: ${SETTINGS.ctxSize})...`);
         
         const customLogger = {
             debug: (...args) => logDiagnostic('[DEBUG] ' + args.join(' ')),
@@ -879,9 +885,9 @@ async function startWllamaServer() {
         const numThreads = Math.min(navigator.hardwareConcurrency || 4, 8);
 
         WLLAMA_SERVER_STATE.wllamaInstance = new window.Wllama({
-            'default': 'https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/wasm/wllama.wasm',
-            'single-thread': 'https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/wasm/wllama-single-thread.wasm',
-            'multi-thread': 'https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/wasm/wllama-multi-thread.wasm',
+            'default': 'https://cdn.jsdelivr.net/npm/@wllama/wllama@3.13.0/esm/wasm/wllama.wasm',
+            'single-thread': 'https://cdn.jsdelivr.net/npm/@wllama/wllama@3.13.0/esm/wasm/wllama-single-thread.wasm',
+            'multi-thread': 'https://cdn.jsdelivr.net/npm/@wllama/wllama@3.13.0/esm/wasm/wllama-multi-thread.wasm',
         }, {
             logger: customLogger,
             nThreads: numThreads 
@@ -908,7 +914,7 @@ async function startWllamaServer() {
         WLLAMA_SERVER_STATE.status = 'an';
         updateServerBadge();
         logDiagnostic("[SERVER] Status: AN & BEREIT auf http://localhost:8080/v1/chat/completions");
-        alert("Wllama v3.8.1 GGUF Server erfolgreich gestartet!");
+        alert("Wllama v3.13.0 GGUF Server erfolgreich gestartet!");
         closeModal();
     } catch (err) {
         logDiagnostic(`[ERROR] Start-Fehler: ${err.message}`);
@@ -936,7 +942,6 @@ function updateServerBadge() {
     const navBadge = document.getElementById('nav-server-status-badge');
     const toggleBtn = document.getElementById('nav-server-toggle-btn');
     
-    // NEU: Auch den Button direkt im Modal greifbar machen, falls das Modal offen ist
     const modalToggleBtn = document.querySelector('#app-modal button[onclick="toggleWllamarServerState()"]'); 
     
     const status = WLLAMA_SERVER_STATE.status;
@@ -966,7 +971,7 @@ function updateServerBadge() {
     }
 }
 
-// OpenAI-kompatibler fetch Interceptor mit Wllama v3.8.1 createChatCompletion API
+// OpenAI-kompatibler fetch Interceptor mit Wllama v3.13.0 createChatCompletion API
 const originalFetch = window.fetch;
 window.fetch = async function(resource, init) {
     const urlStr = typeof resource === 'string' ? resource : (resource && resource.url ? resource.url : '');
@@ -1001,7 +1006,7 @@ window.fetch = async function(resource, init) {
             const temp = body.temperature ?? SETTINGS.temperature;
             const topP = body.top_p ?? SETTINGS.top_p;
 
-            logDiagnostic(`[INFERENZ v3.8.1] Starte createChatCompletion | Modell: ${WLLAMA_SERVER_STATE.selectedFileName} | Tokens: ${maxTokens} | Temp: ${temp} | Stream: ${isStream}`);
+            logDiagnostic(`[INFERENZ v3.13.0] Starte createChatCompletion | Modell: ${WLLAMA_SERVER_STATE.selectedFileName} | Tokens: ${maxTokens} | Temp: ${temp} | Stream: ${isStream}`);
 
             const wllama = WLLAMA_SERVER_STATE.wllamaInstance;
             const completionId = 'chatcmpl-' + Math.random().toString(36).substring(2, 12);
