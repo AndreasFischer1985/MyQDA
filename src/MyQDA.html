@@ -6,7 +6,7 @@
     <meta name="author" content="Dr. Andreas Fischer">
     <meta name="copyright" content="Dr. Andreas Fischer">
     <meta name="reply-to" content="andreasfischer1985@web.de">
-    <title>MyQDA - Text-Annotation-Tool v1.25</title>    
+    <title>MyQDA - Text-Annotation-Tool v1.26</title>    
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
     <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';</script>   
     <script type="module">
@@ -577,7 +577,7 @@ let CODES = [
     { id: 3, name: "Neutrale Äußerung", color: "#6366f1", parentId: null }
 ];
 
-const PROMPT_HEADER = "Du bist ein wissenschaftlicher Assistent für qualitative Inhaltsanalysen nach Fischer (2025).\nKontext der Analyse: {context}\nText: {text}\nAufgabe: ";
+const PROMPT_HEADER = "Du bist ein wissenschaftlicher Assistent für qualitative Inhaltsanalysen nach Fischer (2025).\n\nKontext der Analyse: {context}\n\nText: {text}\n\nAufgabe: ";
 
 const PROMPT_TEMPLATES = {
     Induktion: `${PROMPT_HEADER}Leite induktiv relevante Kategorien aus dem Text ab.\n\nGib das Ergebnis STRIKT als JSON-Array im folgenden Format aus:\n[\n  {\n    "code": "Kategorienbezeichnung",\n    "description": "Kurze Beschreibung",\n    "textstellen": ["Exaktes wörtliches Zitat 1", "Exaktes wörtliches Zitat 2"]\n  }\n]`,
@@ -626,6 +626,137 @@ if (SETTINGS.ctxSize === undefined) {
 // Verwaltung laufender KI-Analysen (Steuerung & Ergebnisse)
 const AI_ANALYSIS_JOBS = new Map();
 
+function serializeAIAnalysisJobs() {
+    const serialized = [];
+    AI_ANALYSIS_JOBS.forEach((job, docId) => {
+        const normalizedState = (job.state === 'finished') ? 'finished' : 'stopped';
+        serialized.push({
+            docId: docId,
+            config: job.config ? { ...job.config } : { ...SETTINGS },
+            state: normalizedState,
+            results: Array.isArray(job.results) ? job.results.map(r => ({
+                unitTitle: r.unitTitle || "",
+                status: r.status === 'running' ? 'stopped' : (r.status || 'completed'),
+                isValid: !!r.isValid,
+                rawOutput: r.rawOutput || "",
+                parsedData: r.parsedData ?? null,
+                error: r.error || ""
+            })) : []
+        });
+    });
+    return serialized;
+}
+
+function inferVerfahrenFromDoc(doc, fallbackVerfahren) {
+    if (doc && typeof doc.name === 'string') {
+        const match = doc.name.match(/^KI-Analyse\s*\(([^)]+)\)/);
+        if (match && match[1]) return match[1].trim();
+    }
+    if (doc && typeof doc.htmlContent === 'string') {
+        const h2Match = doc.htmlContent.match(/<h2[^>]*>KI-basierte Inhaltsanalyse\s*\(([^)]+)\)/i);
+        if (h2Match && h2Match[1]) return h2Match[1].trim();
+    }
+    return fallbackVerfahren || SETTINGS.verfahren || 'Induktion';
+}
+
+function parseResultsFromAIDocHtml(htmlContent, verfahren) {
+    if (!htmlContent) return [];
+    const tempDiv = document.createElement('div');
+    tempDiv.innerHTML = htmlContent;
+    const cards = Array.from(tempDiv.querySelectorAll('.category-card'));
+    if (cards.length === 0) return [];
+
+    const parsedItems = cards.map(card => {
+        const h4 = card.querySelector('h4');
+        const labelText = h4 ? h4.innerText.replace(/^🏷️\s*/, '').trim() : 'Unbenannt';
+        const p = card.querySelector('p');
+        const descText = p ? p.innerText.trim() : '';
+        const quotes = Array.from(card.querySelectorAll('.quotes-list li')).map(li => li.innerText.trim());
+
+        const obj = { textstellen: quotes };
+        if (verfahren === 'Zusammenfassung') {
+            obj.paraphrase = labelText;
+        } else if (verfahren === 'Explikation') {
+            obj.assoziation = labelText;
+        } else {
+            obj.code = labelText;
+            if (descText) obj.description = descText;
+        }
+        return obj;
+    });
+
+    return [{
+        unitTitle: 'Importierter Bericht',
+        status: 'completed',
+        isValid: validateAIResultStructure(parsedItems, verfahren),
+        rawOutput: JSON.stringify(parsedItems, null, 2),
+        parsedData: parsedItems,
+        error: ''
+    }];
+}
+
+function syncAIDocToolbarHtml(doc, job) {
+    if (!doc || !doc.isAIDoc || !doc.htmlContent) return;
+    const tempDiv = document.createElement('div');
+    tempDiv.innerHTML = doc.htmlContent;
+    const existingToolbar = tempDiv.querySelector(`#ai-toolbar-${job.docId}`);
+    if (existingToolbar) {
+        existingToolbar.outerHTML = buildAIToolbarHTML(job);
+        doc.htmlContent = tempDiv.innerHTML;
+    }
+}
+
+function restoreAIAnalysisJobsFromProject(projectData) {
+    AI_ANALYSIS_JOBS.clear();
+    const savedJobs = Array.isArray(projectData?.AI_ANALYSIS_JOBS) ? projectData.AI_ANALYSIS_JOBS : [];
+    const savedJobByDocId = new Map();
+
+    savedJobs.forEach(rawJob => {
+        if (!rawJob || rawJob.docId === undefined || rawJob.docId === null) return;
+        const doc = DOCUMENTS.find(d => d.id == rawJob.docId) || null;
+        const targetDocId = doc ? doc.id : rawJob.docId;
+        const restoredState = (rawJob.state === 'finished') ? 'finished' : 'stopped';
+        const restoredJob = {
+            docId: targetDocId,
+            doc: doc,
+            config: rawJob.config ? { ...SETTINGS, ...rawJob.config } : { ...SETTINGS },
+            state: restoredState,
+            abortController: null,
+            pauseResolver: null,
+            results: Array.isArray(rawJob.results) ? rawJob.results.map(r => ({
+                unitTitle: r.unitTitle || "",
+                status: r.status === 'running' ? 'stopped' : (r.status || 'completed'),
+                isValid: !!r.isValid,
+                rawOutput: r.rawOutput || "",
+                parsedData: r.parsedData ?? null,
+                error: r.error || ""
+            })) : []
+        };
+        if (doc) syncAIDocToolbarHtml(doc, restoredJob);
+        AI_ANALYSIS_JOBS.set(targetDocId, restoredJob);
+        savedJobByDocId.set(String(targetDocId), restoredJob);
+    });
+
+    // Fallback: Falls ein gespeichertes KI-Analyse-Dokument keinen Job-Eintrag hatte
+    DOCUMENTS.forEach(doc => {
+        if (doc && doc.isAIDoc && !AI_ANALYSIS_JOBS.has(doc.id) && !savedJobByDocId.has(String(doc.id))) {
+            const verfahren = inferVerfahrenFromDoc(doc, SETTINGS.verfahren);
+            const fallbackResults = parseResultsFromAIDocHtml(doc.htmlContent, verfahren);
+            const fallbackJob = {
+                docId: doc.id,
+                doc: doc,
+                config: { ...SETTINGS, verfahren },
+                state: 'finished',
+                abortController: null,
+                pauseResolver: null,
+                results: fallbackResults
+            };
+            syncAIDocToolbarHtml(doc, fallbackJob);
+            AI_ANALYSIS_JOBS.set(doc.id, fallbackJob);
+        }
+    });
+}
+
 function saveSettings() {
     localStorage.setItem('myqda_settings', JSON.stringify(SETTINGS));
 }
@@ -668,6 +799,7 @@ function openModalWithHTML(html) {
 }
 
 function closeModal() {
+    saveSettings();
     document.getElementById('app-modal').style.display = 'none';
 }
 
@@ -700,8 +832,22 @@ document.getElementById('export').addEventListener('click', () => { exportToQDPX
 document.getElementById('save').addEventListener('click', () => { triggerSaveProject(); }); 
 
 function triggerSaveProject() {
+    const serializableWllamaState = {
+        status: WLLAMA_SERVER_STATE.status === 'processing' ? 'an' : WLLAMA_SERVER_STATE.status,
+        selectedSourceType: WLLAMA_SERVER_STATE.selectedSourceType,
+        selectedUrl: WLLAMA_SERVER_STATE.selectedUrl,
+        selectedFileName: WLLAMA_SERVER_STATE.selectedFileName,
+        logs: Array.isArray(WLLAMA_SERVER_STATE.logs) ? WLLAMA_SERVER_STATE.logs.slice(-50) : []
+    };
+
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(
-        JSON.stringify([{"CODES": CODES, "DOCUMENTS": DOCUMENTS, "SETTINGS": SETTINGS, "WLLAMA_SERVER_STATE": WLLAMA_SERVER_STATE}])
+        JSON.stringify([{
+            "CODES": CODES,
+            "DOCUMENTS": DOCUMENTS,
+            "SETTINGS": SETTINGS,
+            "WLLAMA_SERVER_STATE": serializableWllamaState,
+            "AI_ANALYSIS_JOBS": serializeAIAnalysisJobs()
+        }])
     );	
     const dlAnchorElem = document.getElementById('downloadAnchorElem');
     dlAnchorElem.setAttribute("href", dataStr);
@@ -1167,7 +1313,7 @@ function stopAllRunningAIJobs() {
 }
 
 function stopAIJobForDoc(docId) {
-    const job = AI_ANALYSIS_JOBS.get(docId);
+    const job = AI_ANALYSIS_JOBS.get(docId) || Array.from(AI_ANALYSIS_JOBS.values()).find(j => j.docId == docId);
     if (!job) return;
     if (job.state !== 'finished' && job.state !== 'stopped') {
         job.state = 'stopped';
@@ -1188,7 +1334,7 @@ function stopAIJobForDoc(docId) {
 }
 
 function togglePauseAIJob(docId) {
-    const job = AI_ANALYSIS_JOBS.get(docId);
+    const job = AI_ANALYSIS_JOBS.get(docId) || Array.from(AI_ANALYSIS_JOBS.values()).find(j => j.docId == docId);
     if (!job || job.state === 'finished' || job.state === 'stopped') return;
     if (job.state === 'running') {
         job.state = 'paused';
@@ -1211,8 +1357,9 @@ function waitWhilePausedOrStopped(job) {
 }
 
 function updateJobToolbarUI(job) {
-    const docExists = DOCUMENTS.some(d => d.id === job.docId);
-    if (!docExists) return;
+    const doc = DOCUMENTS.find(d => d.id == job.docId) || job.doc;
+    if (!doc) return;
+    job.doc = doc;
 
     const statusLabelEl = document.getElementById(`ai-job-status-${job.docId}`);
     const pauseBtnEl = document.getElementById(`ai-job-pause-${job.docId}`);
@@ -1236,14 +1383,14 @@ function updateJobToolbarUI(job) {
     }
 
     const toolbarEl = document.getElementById(`ai-toolbar-${job.docId}`);
-    if (toolbarEl && job.doc && job.doc.isAIDoc) {
+    if (toolbarEl && doc.isAIDoc) {
         const tempDiv = document.createElement('div');
-        tempDiv.innerHTML = job.doc.htmlContent || '';
+        tempDiv.innerHTML = doc.htmlContent || '';
         const existingToolbar = tempDiv.querySelector(`#ai-toolbar-${job.docId}`);
         if (existingToolbar) {
             existingToolbar.outerHTML = buildAIToolbarHTML(job);
-            job.doc.htmlContent = tempDiv.innerHTML;
-            if (selectedDocument && selectedDocument.id === job.docId) {
+            doc.htmlContent = tempDiv.innerHTML;
+            if (selectedDocument && selectedDocument.id == job.docId) {
                 const liveToolbar = document.getElementById(`ai-toolbar-${job.docId}`);
                 if (liveToolbar) liveToolbar.outerHTML = buildAIToolbarHTML(job);
             }
@@ -1286,27 +1433,50 @@ function triggerFileDownload(content, filename, mimeType) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function getOrEnsureJobForExport(docId) {
+    let job = AI_ANALYSIS_JOBS.get(docId) || Array.from(AI_ANALYSIS_JOBS.values()).find(j => j.docId == docId);
+    if (!job) {
+        const doc = DOCUMENTS.find(d => d.id == docId);
+        if (!doc) return null;
+        const verfahren = inferVerfahrenFromDoc(doc, SETTINGS.verfahren);
+        const results = doc.isAIDoc ? parseResultsFromAIDocHtml(doc.htmlContent, verfahren) : [];
+        job = {
+            docId: doc.id,
+            doc: doc,
+            config: { ...SETTINGS, verfahren },
+            state: 'finished',
+            abortController: null,
+            pauseResolver: null,
+            results: results
+        };
+        AI_ANALYSIS_JOBS.set(doc.id, job);
+    }
+    return job;
+}
+
 function exportAIResultsJSON(docId) {
-    const job = AI_ANALYSIS_JOBS.get(docId);
+    const job = getOrEnsureJobForExport(docId);
     if (!job) {
         alert("Keine Analyse-Ergebnisse für dieses Dokument gefunden.");
         return;
     }
+    const doc = job.doc || DOCUMENTS.find(d => d.id == docId);
+    const cfg = job.config || SETTINGS;
     const payload = {
-        documentName: job.doc ? job.doc.name : `KI-Analyse_${docId}`,
+        documentName: doc ? doc.name : `KI-Analyse_${docId}`,
         exportedAt: new Date().toISOString(),
         status: job.state,
         config: {
-            context: job.config.context,
-            model: job.config.model,
-            verfahren: job.config.verfahren,
-            granularitaet: job.config.granularitaet,
-            responseFormat: job.config.responseFormat,
-            temperature: job.config.temperature,
-            top_p: job.config.top_p,
-            top_k: job.config.top_k
+            context: cfg.context,
+            model: cfg.model,
+            verfahren: cfg.verfahren,
+            granularitaet: cfg.granularitaet,
+            responseFormat: cfg.responseFormat,
+            temperature: cfg.temperature,
+            top_p: cfg.top_p,
+            top_k: cfg.top_k
         },
-        results: job.results
+        results: job.results || []
     };
     triggerFileDownload(JSON.stringify(payload, null, 2), `ki_analyse_${docId}_${Date.now()}.json`, "application/json;charset=utf-8");
 }
@@ -1319,16 +1489,17 @@ function escapeCSVCell(val) {
 
 
 function exportAIResultsCSV(docId) {
-    const job = AI_ANALYSIS_JOBS.get(docId);
+    const job = getOrEnsureJobForExport(docId);
     if (!job) {
         alert("Keine Analyse-Ergebnisse für dieses Dokument gefunden.");
         return;
     }
 
+    const results = Array.isArray(job.results) ? job.results : [];
     const baseHeaders = ["index", "unitTitle", "status", "isValid", "rawOutput", "error"];
     const dynamicKeysSet = new Set();
 
-    job.results.forEach(entry => {
+    results.forEach(entry => {
         if (entry.isValid && Array.isArray(entry.parsedData)) {
             entry.parsedData.forEach(obj => {
                 if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
@@ -1344,7 +1515,7 @@ function exportAIResultsCSV(docId) {
 
     let rowIndex = 1;
 
-    job.results.forEach(entry => {
+    results.forEach(entry => {
         if (entry.isValid && Array.isArray(entry.parsedData) && entry.parsedData.length > 0) {
             entry.parsedData.forEach(item => {
                 const safeItem = (item && typeof item === 'object' && !Array.isArray(item)) ? item : {};
@@ -1378,16 +1549,17 @@ function exportAIResultsCSV(docId) {
 }
 
 function exportAIResultsCSV2(docId) {
-    const job = AI_ANALYSIS_JOBS.get(docId);
+    const job = getOrEnsureJobForExport(docId);
     if (!job) {
         alert("Keine Analyse-Ergebnisse für dieses Dokument gefunden.");
         return;
     }
 
+    const results = Array.isArray(job.results) ? job.results : [];
     const baseHeaders = ["index", "unitTitle", "status", "isValid", "rawOutput", "error"];
     const dynamicKeysSet = new Set();
 
-    job.results.forEach(entry => {
+    results.forEach(entry => {
         if (entry.isValid && Array.isArray(entry.parsedData)) {
             entry.parsedData.forEach(obj => {
                 if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
@@ -1401,7 +1573,7 @@ function exportAIResultsCSV2(docId) {
     const headers = [...baseHeaders, ...dynamicKeys];
     const rows = [headers.map(escapeCSVCell).join(";")];
 
-    job.results.forEach((entry, idx) => {
+    results.forEach((entry, idx) => {
         const extractedValuesByKey = {};
         if (entry.isValid && Array.isArray(entry.parsedData)) {
             dynamicKeys.forEach(k => {
@@ -1430,7 +1602,8 @@ function exportAIResultsCSV2(docId) {
 
 document.getElementById('erase').addEventListener('click', () => {
     stopAllRunningAIJobs();
-    SETTINGS = DEFAULT_SETTINGS;
+    AI_ANALYSIS_JOBS.clear();
+    SETTINGS = { ...DEFAULT_SETTINGS };
     documentList.innerHTML = '';
     DOCUMENTS = [{ id: 1, name: "Text", plainText: "", annotations: [], selectedForAI: true }]; 
     codeList.innerHTML = '';
@@ -1686,6 +1859,7 @@ function renderDocumentList() {
             e.stopPropagation();
             if (confirm(`Soll das Dokument "${doc.name}" gelöscht werden?`)) {
                 stopAIJobForDoc(doc.id);
+                AI_ANALYSIS_JOBS.delete(doc.id);
                 DOCUMENTS = DOCUMENTS.filter(d => d.id != doc.id);
                 textDisplay.innerHTML = "";
                 selectedDocument = DOCUMENTS[0] || null;
@@ -1946,6 +2120,11 @@ function renderLists() {
 function loadDocumentText(doc) {
     if (!doc) return;
     if (doc.isAIDoc) {
+        const existingJob = AI_ANALYSIS_JOBS.get(doc.id) || Array.from(AI_ANALYSIS_JOBS.values()).find(j => j.docId == doc.id);
+        if (existingJob) {
+            existingJob.doc = doc;
+            syncAIDocToolbarHtml(doc, existingJob);
+        }
         textDisplay.style.whiteSpace = 'normal';
         textDisplay.innerHTML = doc.htmlContent || '';
     } else {
@@ -2199,6 +2378,26 @@ async function fetchModelInfoAndUpdateStats() {
     }
 }
 
+function collectAISettingsFromForm() {
+    SETTINGS.context = document.getElementById('ai_context').value;
+    SETTINGS.model = document.getElementById('ai_model').value;
+    SETTINGS.url = document.getElementById('ai_url').value;
+    SETTINGS.apiKey = document.getElementById('ai_key').value;
+    SETTINGS.verfahren = document.getElementById('ai_verfahren').value;
+    SETTINGS.granularitaet = document.getElementById('ai_granularitaet').value;
+    const selectedFormatRadio = document.querySelector('input[name="ai_response_format"]:checked');
+    SETTINGS.responseFormat = selectedFormatRadio ? selectedFormatRadio.value : 'free';
+    SETTINGS.temperature = parseFloat(document.getElementById('ai_temp').value) || 0.0;
+    SETTINGS.top_p = parseFloat(document.getElementById('ai_topp').value) || 0.95;
+    SETTINGS.top_k = parseFloat(document.getElementById('ai_topk').value) || 40;
+    SETTINGS.promptTemplate = document.getElementById('ai_prompt').value;
+    SETTINGS.useStreaming = document.getElementById('ai_streaming').checked;
+    SETTINGS.removeQuotes = document.getElementById('ai_quotes').checked;
+    SETTINGS.removeDoubleSpaces = document.getElementById('ai_spaces').checked;
+    SETTINGS.useLabeledJSON = document.getElementById('ai_json_prep').checked;
+    saveSettings();
+}
+
 function openAIModal() {
     const html = `
         <h2>KI-basierte Inhaltsanalyse nach Fischer (2025)</h2>
@@ -2288,9 +2487,18 @@ function openAIModal() {
             <div class="form-group">
                 <label title="Aktiviere Streaming">
                    <input type="checkbox" id="ai_streaming" ${SETTINGS.useStreaming?'checked':''}> Live-Streaming (SSE)</label><br>
+            </div>            
+            <div style="display: flex; gap: 10px; margin-top: 12px;">
+                <button type="button" id="ai-save-close-btn" style="background-color: var(--secondary-color, #64748b); flex: 1; padding: 10px;">
+                    Speichern &amp; schließen
+                </button>
+                <button type="submit" style="background-color: var(--accent-purple); flex: 2; padding: 10px;">
+                    Analyse starten
+                </button>
             </div>
-            <button type="submit" style="background-color: var(--accent-purple); width:100%; padding: 10px;">Analyse starten</button>
         </form>`;
+
+
     openModalWithHTML(html);
     fetchModelInfoAndUpdateStats();
 
@@ -2299,28 +2507,18 @@ function openAIModal() {
         if (PROMPT_TEMPLATES[val]) document.getElementById('ai_prompt').value = PROMPT_TEMPLATES[val];
     });
 
+    document.getElementById('ai-save-close-btn').addEventListener('click', () => {
+        collectAISettingsFromForm();
+        closeModal();
+    });
+
     document.getElementById('ai-form').addEventListener('submit', (e) => {
         e.preventDefault();
-        SETTINGS.context = document.getElementById('ai_context').value;
-        SETTINGS.model = document.getElementById('ai_model').value;
-        SETTINGS.url = document.getElementById('ai_url').value;
-        SETTINGS.apiKey = document.getElementById('ai_key').value;
-        SETTINGS.verfahren = document.getElementById('ai_verfahren').value;
-        SETTINGS.granularitaet = document.getElementById('ai_granularitaet').value;
-        const selectedFormatRadio = document.querySelector('input[name="ai_response_format"]:checked');
-        SETTINGS.responseFormat = selectedFormatRadio ? selectedFormatRadio.value : 'free';
-        SETTINGS.temperature = parseFloat(document.getElementById('ai_temp').value) || 0.0;
-        SETTINGS.top_p = parseFloat(document.getElementById('ai_topp').value) || 0.95;
-        SETTINGS.top_k = parseFloat(document.getElementById('ai_topk').value) || 40;
-        SETTINGS.promptTemplate = document.getElementById('ai_prompt').value;
-        SETTINGS.useStreaming = document.getElementById('ai_streaming').checked;
-        SETTINGS.removeQuotes = document.getElementById('ai_quotes').checked;
-        SETTINGS.removeDoubleSpaces = document.getElementById('ai_spaces').checked;
-        SETTINGS.useLabeledJSON = document.getElementById('ai_json_prep').checked;
-        saveSettings();
+        collectAISettingsFromForm();
         closeModal();
         runAIAnalysis(SETTINGS);
     });
+
 }
 
 function getDocText(doc, removeHtml = false) {
@@ -2856,17 +3054,38 @@ function executeAnnotation(codeName, quotes) {
 async function handleFileSelection() {
     const data = await openAndReadJsonFile();
     if (data && data[0]) {
+        const projectObj = data[0];
         stopAllRunningAIJobs();
-        DOCUMENTS = data[0]["DOCUMENTS"] || [];
-        CODES = data[0]["CODES"] || [];
-        SETTINGS = data[0]["SETTINGS"] || DEFAULT_SETTINGS;
+        DOCUMENTS = Array.isArray(projectObj["DOCUMENTS"]) ? projectObj["DOCUMENTS"] : [];
+        CODES = Array.isArray(projectObj["CODES"]) ? projectObj["CODES"] : [];
+        SETTINGS = projectObj["SETTINGS"] ? { ...DEFAULT_SETTINGS, ...projectObj["SETTINGS"] } : { ...DEFAULT_SETTINGS };
         if (SETTINGS.responseFormat === undefined) SETTINGS.responseFormat = "free";
+        if (SETTINGS.ctxSize === undefined) SETTINGS.ctxSize = 2048;
+
+        if (projectObj["WLLAMA_SERVER_STATE"]) {
+            const savedServer = projectObj["WLLAMA_SERVER_STATE"];
+            WLLAMA_SERVER_STATE.selectedSourceType = savedServer.selectedSourceType || WLLAMA_SERVER_STATE.selectedSourceType;
+            WLLAMA_SERVER_STATE.selectedUrl = savedServer.selectedUrl || WLLAMA_SERVER_STATE.selectedUrl;
+            WLLAMA_SERVER_STATE.selectedFileName = savedServer.selectedFileName || WLLAMA_SERVER_STATE.selectedFileName;
+            if (Array.isArray(savedServer.logs)) {
+                WLLAMA_SERVER_STATE.logs = savedServer.logs.slice(-50);
+            }
+            if (!WLLAMA_SERVER_STATE.wllamaInstance && WLLAMA_SERVER_STATE.status !== 'aus') {
+                WLLAMA_SERVER_STATE.status = 'aus';
+            }
+        }
+
         CODES.forEach(c => { if (c.parentId === undefined) c.parentId = null; });
         DOCUMENTS.forEach(d => {
             if (d.selectedForAI === undefined) {
                 d.selectedForAI = !d.name.startsWith("KI-Analyse");
             }
         });
+
+        restoreAIAnalysisJobsFromProject(projectObj);
+        selectedDocument = DOCUMENTS[0] || null;
+        selectedCode = CODES[0] || null;
+
         saveSettings();
         updateInterface();
     }
